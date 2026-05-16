@@ -1,0 +1,367 @@
+(function(){
+
+if (!document.body) {
+console.error("Document body not ready.");
+return;
+}
+
+console.log("CHAOS INSTALLED SUCCESSFULLY ");
+
+var old=document.getElementById("RED_LOX_UI");
+if(old) old.remove();
+
+var currentColor="#00ffff";
+var glowEnabled=true;
+var scale=1;
+var miMode=false;
+
+var ui=document.createElement("div");
+ui.id="RED_LOX_UI";
+ui.style.position="fixed";
+ui.style.top="70px";
+ui.style.left="70px";
+ui.style.zIndex="999999";
+ui.style.background="rgba(0,0,0,0.85)";
+ui.style.padding="15px";
+ui.style.border="2px solid "+currentColor;
+ui.style.borderRadius="12px";
+ui.style.color=currentColor;
+ui.style.fontFamily="monospace";
+ui.style.width="260px";
+ui.style.boxShadow="0 0 20px "+currentColor;
+ui.style.userSelect="none";
+ui.style.transformOrigin="top left";
+ui.style.touchAction="none";
+
+ui.innerHTML=
+'<div id="drag_bar" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;border-bottom:1px solid '+currentColor+';padding-bottom:6px;cursor:move;">'+
+'<span id="rl_title" style="font-weight:bold;font-size:20px;text-shadow:0 0 15px '+currentColor+',0 0 25px '+currentColor+',0 0 35px '+currentColor+';">RED LOX</span>'+
+'<div style="display:flex;gap:10px;font-size:18px;">'+
+'<span id="rl_color" style="cursor:pointer;">🎨</span>'+
+'<span id="rl_glow" style="cursor:pointer;">✨</span>'+
+'<span id="rl_minus" style="cursor:pointer;">➖</span>'+
+'<span id="rl_plus" style="cursor:pointer;">➕</span>'+
+'</div></div>'+
+'<div id="rl_grid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;"></div>'+
+'<div id="rl_adv" style="margin-top:10px;text-align:center;color:gold;height:24px;"></div>'+
+'<div id="rl_target" style="margin-top:10px;text-align:center;color:gold;font-weight:bold;height:24px;">TARGET -</div>'+
+'<button id="rl_wipe" style="margin-top:6px;width:100%;background:#111;color:'+currentColor+';border:1px solid '+currentColor+';">WIPE MEMORY</button>'+
+'<button id="rl_exit" style="margin-top:6px;width:100%;background:transparent;color:#f44;border:1px solid #f44;">EXIT</button>'+
+'<button id="rl_mi" style="margin-top:6px;width:100%;background:transparent;color:purple;border:1px solid purple;">MI</button>';
+
+document.body.appendChild(ui);
+
+let dragging=false,offsetX=0,offsetY=0;
+let targetX=70,targetY=70;
+
+var dragBar=document.getElementById("drag_bar");
+
+var downEvent=window.PointerEvent?"pointerdown":"mousedown";
+var moveEvent=window.PointerEvent?"pointermove":"mousemove";
+var upEvent=window.PointerEvent?"pointerup":"mouseup";
+
+dragBar.addEventListener(downEvent,e=>{
+dragging=true;
+const rect=ui.getBoundingClientRect();
+offsetX=e.clientX-rect.left;
+offsetY=e.clientY-rect.top;
+e.preventDefault();
+});
+
+document.addEventListener(moveEvent,e=>{
+if(!dragging) return;
+targetX=e.clientX-offsetX;
+targetY=e.clientY-offsetY;
+e.preventDefault();
+});
+
+document.addEventListener(upEvent,()=>{dragging=false;});
+
+function animateDrag(){
+const left=parseFloat(ui.style.left)||0;
+const top=parseFloat(ui.style.top)||0;
+const dx=(targetX-left)*0.35;
+const dy=(targetY-top)*0.35;
+ui.style.left=(left+dx)+"px";
+ui.style.top=(top+dy)+"px";
+requestAnimationFrame(animateDrag);
+}
+requestAnimationFrame(animateDrag);
+
+document.getElementById("rl_plus").onclick=function(){
+scale+=0.1;
+ui.style.transform="scale("+scale+")";
+};
+
+document.getElementById("rl_minus").onclick=function(){
+if(scale>0.6){
+scale-=0.1;
+ui.style.transform="scale("+scale+")";
+}
+};
+
+document.getElementById("rl_color").onclick=function(){
+var c=prompt("Enter HEX color:",currentColor);
+if(!c) return;
+currentColor=c;
+ui.style.borderColor=c;
+ui.style.color=c;
+ui.style.boxShadow="0 0 20px "+c;
+document.getElementById("rl_title").style.textShadow=
+glowEnabled?"0 0 15px "+c+",0 0 25px "+c+",0 0 35px "+c:"none";
+};
+
+document.getElementById("rl_glow").onclick=function(){
+glowEnabled=!glowEnabled;
+document.getElementById("rl_title").style.textShadow=
+glowEnabled?"0 0 15px "+currentColor+",0 0 25px "+currentColor+",0 0 35px "+currentColor:"none";
+updateColors();
+};
+
+document.getElementById("rl_mi").onclick=function(){
+miMode=!miMode;
+this.style.borderColor=miMode?"#b266ff":"purple";
+this.style.color=miMode?"#b266ff":"purple";
+refresh();
+};
+
+var PATHS={
+0:[1,3,4],1:[0,2,4],2:[1,4,5],
+3:[0,4,6],4:[0,1,2,3,5,6,7,8],
+5:[2,4,8],6:[3,4,7],7:[6,4,8],8:[7,4,5]
+};
+
+var WIN=[
+[0,1,2],[3,4,5],[6,7,8],
+[0,3,6],[1,4,7],[2,5,8],
+[0,4,8],[2,4,6]
+];
+
+var state=["E","E","E","E","E","E","E","E","E"];
+var grid=document.getElementById("rl_grid");
+var btns=[];
+
+function updateColors(){
+btns.forEach((b,i)=>{
+if(state[i]==="M") b.style.background=glowEnabled?"#00ffff":"#044";
+else if(state[i]==="O") b.style.background=glowEnabled?"#ff0000":"#400";
+else b.style.background="#111";
+});
+}
+
+function count(b){return b.filter(x=>x!=="E").length;}
+
+function evaluate(b){
+
+for(let l of WIN){
+if(l.every(i=>b[i]==="M")) return 1000;
+if(l.every(i=>b[i]==="O")) return -1000;
+}
+
+let score=0;
+
+for(let l of WIN){
+let m=0,o=0;
+
+for(let i of l){
+if(b[i]==="M") m++;
+if(b[i]==="O") o++;
+}
+
+if(m>0 && o===0){
+if(m===2) score+=50;
+if(m===1) score+=5;
+}
+
+if(o>0 && m===0){
+if(o===2) score-=50;
+if(o===1) score-=5;
+}
+}
+
+return score;
+}
+
+function gen(b,p){
+
+let moves=[];
+
+if(count(b)<6){
+for(let i=0;i<9;i++)
+if(b[i]==="E") moves.push({f:-1,t:i});
+return moves;
+}
+
+for(let i=0;i<9;i++){
+if(b[i]===p){
+for(let t of PATHS[i]){
+if(b[t]==="E") moves.push({f:i,t:t});
+}
+}
+}
+
+moves.sort((a,b)=>{
+if(a.t===4) return -1;
+if(b.t===4) return 1;
+return 0;
+});
+
+return moves;
+}
+
+var TT={};
+
+function hash(b,max){
+return b.join("")+(max?"M":"O");
+}
+
+function minimax(b,d,alpha,beta,max){
+
+let key=hash(b,max);
+if(TT[key]!==undefined) return TT[key];
+
+let score=evaluate(b);
+
+if(score>=900) return score-d;
+if(score<=-900) return score+d;
+
+if(d>=12) return score;
+
+let moves=gen(b,max?"M":"O");
+
+let best;
+
+if(max){
+
+best=-Infinity;
+
+for(let m of moves){
+
+let nb=b.slice();
+if(m.f!==-1) nb[m.f]="E";
+nb[m.t]="M";
+
+let val=minimax(nb,d+1,alpha,beta,false);
+
+best=Math.max(best,val);
+alpha=Math.max(alpha,val);
+
+if(beta<=alpha) break;
+}
+
+}else{
+
+best=Infinity;
+
+for(let m of moves){
+
+let nb=b.slice();
+if(m.f!==-1) nb[m.f]="E";
+nb[m.t]="O";
+
+let val=minimax(nb,d+1,alpha,beta,true);
+
+best=Math.min(best,val);
+beta=Math.min(beta,val);
+
+if(beta<=alpha) break;
+}
+
+}
+
+TT[key]=best;
+return best;
+}
+
+function bestMove(){
+
+let moves=gen(state,"M");
+let bestScore=-Infinity;
+let best=null;
+
+for(let m of moves){
+
+let nb=state.slice();
+if(m.f!==-1) nb[m.f]="E";
+nb[m.t]="M";
+
+let score=minimax(nb,0,-Infinity,Infinity,false);
+
+if(score>bestScore){
+bestScore=score;
+best=m;
+}
+}
+
+return best;
+}
+
+for(let i=0;i<9;i++){
+
+let b=document.createElement("div");
+b.style="height:55px;border:1px solid #333;border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-weight:bold;color:white;";
+b.innerText=i;
+
+b.onclick=function(){
+if(state[i]==="E") state[i]="M";
+else if(state[i]==="M") state[i]="O";
+else state[i]="E";
+updateColors();
+refresh();
+};
+
+grid.appendChild(b);
+btns.push(b);
+}
+
+function refresh(){
+
+updateColors();
+
+var move=bestMove();
+
+btns.forEach((btn,i)=>{
+btn.style.animation="none";
+btn.style.boxShadow="none";
+btn.innerText=i;
+});
+
+var targetDiv=document.getElementById("rl_target");
+
+if(!move){
+targetDiv.innerText="TARGET -";
+targetDiv.style.animation="none";
+return;
+}
+
+if(move.f===-1){
+btns[move.t].style.animation="blink 0.8s infinite";
+btns[move.t].style.boxShadow="0 0 15px gold";
+targetDiv.innerText="TARGET "+move.t;
+targetDiv.style.animation="glowblink 1s infinite alternate";
+}else{
+btns[move.f].style.animation="blink 0.8s infinite";
+btns[move.t].style.boxShadow="0 0 20px gold,inset 0 0 20px gold";
+targetDiv.innerText="TARGET "+move.t;
+targetDiv.style.animation="glowblink 1s infinite alternate";
+}
+
+}
+
+document.getElementById("rl_wipe").onclick=function(){
+state=["E","E","E","E","E","E","E","E","E"];
+TT={};
+refresh();
+};
+
+document.getElementById("rl_exit").onclick=function(){
+ui.remove();
+};
+
+var style=document.createElement("style");
+style.innerHTML='@keyframes blink{0%{opacity:.3;}50%{opacity:1;}100%{opacity:.3;}} @keyframes glowblink{0%{text-shadow:0 0 5px gold,0 0 10px gold;}100%{text-shadow:0 0 15px gold,0 0 25px gold;}}';
+document.head.appendChild(style);
+
+refresh();
+
+})();
